@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>M.D. Jewellers - E-Invoice</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: "Times New Roman", serif; background: #f2f2f2; color: #000; padding: 16px; }
+    .sheet { max-width: 210mm; margin: 0 auto; background: #fff; border: 1.5px solid #000; padding: 14mm; }
+    .top-bar { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #000; padding-bottom: 10px; margin-bottom: 12px; }
+    .shop h1 { font-size: 20pt; letter-spacing: 1px; }
+    .shop p { font-size: 9.5pt; line-height: 1.4; margin-top: 4px; }
+    .badge { border: 1px solid #000; padding: 4px 10px; font-size: 9.5pt; font-weight: bold; text-transform: uppercase; }
+    .meta { display: flex; justify-content: space-between; gap: 12px; font-size: 10pt; border-bottom: 1px solid #000; padding-bottom: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    table { width: 100%; border-collapse: collapse; font-size: 9.5pt; margin-bottom: 14px; }
+    th, td { border: 1px solid #000; padding: 6px; text-align: center; }
+    th { background: #eee; }
+    .lower { display: flex; gap: 16px; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; }
+    .photo-box { width: 240px; border: 1px solid #000; padding: 8px; text-align: center; font-size: 9pt; }
+    .photo-box img { max-width: 100%; max-height: 220px; object-fit: contain; filter: grayscale(100%); display: block; margin: 6px auto 0; }
+    .totals { width: 290px; margin-left: auto; font-size: 10.5pt; }
+    .row { display: flex; justify-content: space-between; padding: 3px 0; }
+    .line { border-top: 1px solid #000; margin: 4px 0; }
+    .net { border-top: 2px solid #000; border-bottom: 2px solid #000; padding: 6px 0; font-weight: bold; font-size: 12pt; }
+    .actions { max-width: 210mm; margin: 12px auto 0; text-align: right; }
+    button { padding: 8px 16px; border: 1px solid #000; background: #fff; color: #000; font-weight: bold; cursor: pointer; }
+    #status { text-align: center; padding: 24px; font-size: 11pt; }
+    @media print { body { background: #fff; padding: 0; } .sheet { border: none; padding: 10mm; } .actions { display: none; } }
+  </style>
+</head>
+<body>
+  <div id="status">Loading e-invoice...</div>
+  <div class="sheet" id="invoice" style="display:none;">
+    <div class="top-bar">
+      <div class="shop">
+        <h1>M.D. JEWELLERS</h1>
+        <p>Illambazar, Dubrajpur Road, Birbhum | +91 8642067952<br>BIS Hallmark: HM/C-5590156520 | GSTIN: 19BDZPM4112N1ZS</p>
+      </div>
+      <div class="badge">E-Invoice (B/W)</div>
+    </div>
+    <div class="meta">
+      <div><strong>Bill No:</strong> <span id="billNo"></span><br><strong>Customer:</strong> <span id="name"></span><br><strong>Address:</strong> <span id="address"></span></div>
+      <div style="text-align:right;"><strong>Date:</strong> <span id="date"></span><br><strong>Metal:</strong> <span id="metalType"></span> (@ ₹<span id="rate"></span>/g)</div>
+    </div>
+    <table>
+      <thead><tr><th>#</th><th>Description</th><th>HUID</th><th>Purity</th><th>Gross (g)</th><th>Net (g)</th><th>Making</th><th>Total</th></tr></thead>
+      <tbody id="itemsBody"></tbody>
+    </table>
+    <div class="lower">
+      <div class="photo-box">
+        <strong>Attached Ornament Photo</strong>
+        <img id="photoImg" alt="Ornament photo" style="display:none;">
+        <div id="noPhoto" style="margin-top:8px;color:#444;">No photo attached</div>
+      </div>
+      <div class="totals">
+        <div class="row"><span>Sub Total</span><span id="subTotal">₹0.00</span></div>
+        <div class="row"><span>Hallmark</span><span id="hallmark">₹0.00</span></div>
+        <div class="row"><span>Card Charge</span><span id="card">₹0.00</span></div>
+        <div class="row"><span>Making GST</span><span id="makingGst">₹0.00</span></div>
+        <div class="row"><span>CGST (1.5%)</span><span id="cgst">₹0.00</span></div>
+        <div class="row"><span>SGST (1.5%)</span><span id="sgst">₹0.00</span></div>
+        <div class="line"></div>
+        <div class="row"><span>Discount</span><span id="discount">₹0.00</span></div>
+        <div class="row net"><span>Net Payable</span><span id="total">₹0.00</span></div>
+        <div class="row" style="margin-top:6px;"><span>Paid</span><span id="amtPaid">₹0.00</span></div>
+        <div class="row"><span>Paid Via</span><span id="paidVia"></span></div>
+      </div>
+    </div>
+  </div>
+  <div class="actions" id="actions" style="display:none;"><button onclick="window.print()">Print E-Invoice</button></div>
+
+  <script>
+    const API_URL = 'https://script.google.com/macros/s/AKfycbyGc8589tHosSisF_Qn5BPdDBkBFdGuZvxI0zrOBcDIM5RMoCHzVy9J1bEowYeViALxmg/exec';
+    const params = new URLSearchParams(location.search);
+    const id = params.get('id');
+
+    if (!id) {
+      document.getElementById('status').textContent = 'Invalid e-invoice link (missing id).';
+    } else {
+      const cbName = 'renderEinvoice_' + Math.random().toString(36).slice(2);
+      window[cbName] = (res) => {
+        delete window[cbName];
+        if (!res || !res.ok) {
+          document.getElementById('status').textContent = res?.error || 'Could not load e-invoice.';
+          return;
+        }
+        const b = res.bill || {};
+        document.getElementById('status').style.display = 'none';
+        document.getElementById('invoice').style.display = 'block';
+        document.getElementById('actions').style.display = 'block';
+        const setText = (elId, val) => { document.getElementById(elId).textContent = val ?? ''; };
+        setText('billNo', b.billNo); setText('name', b.name); setText('address', b.address);
+        setText('date', b.date); setText('metalType', b.metalType); setText('rate', b.rate);
+        setText('subTotal', '₹' + Number(b.subTotal || 0).toFixed(2));
+        setText('hallmark', '₹' + Number(b.hallmark || 0).toFixed(2));
+        setText('card', '₹' + Number(b.card || 0).toFixed(2));
+        setText('makingGst', '₹' + Number(b.makingGst || 0).toFixed(2));
+        setText('cgst', '₹' + Number(b.cgst || 0).toFixed(2));
+        setText('sgst', '₹' + Number(b.sgst || 0).toFixed(2));
+        setText('discount', '₹' + Number(b.discount || 0).toFixed(2));
+        setText('total', '₹' + Number(b.total || 0).toFixed(2));
+        setText('amtPaid', '₹' + Number(b.amtPaid || 0).toFixed(2));
+        setText('paidVia', b.paidVia || '');
+
+        const list = Array.isArray(b.items) ? b.items : [];
+        document.getElementById('itemsBody').innerHTML = list.map((it, idx) => `
+          <tr><td>${idx + 1}</td><td style="text-align:left;">${it.desc || ''}</td><td>${it.huid || '-'}</td><td>${it.purity || ''}</td><td>${Number(it.gross || 0).toFixed(3)}</td><td>${Number(it.net || 0).toFixed(3)}</td><td>${Number(it.making || 0).toFixed(2)}</td><td>${Number(it.rowTotal || 0).toFixed(2)}</td></tr>
+        `).join('');
+
+        if (res.photoDataUrl) {
+          const img = document.getElementById('photoImg');
+          img.src = res.photoDataUrl;
+          img.style.display = 'block';
+          document.getElementById('noPhoto').style.display = 'none';
+        }
+      };
+      const script = document.createElement('script');
+      script.src = `${API_URL}?id=${encodeURIComponent(id)}&callback=${cbName}`;
+      script.onerror = () => { document.getElementById('status').textContent = 'Network error loading e-invoice.'; };
+      document.body.appendChild(script);
+    }
+  </script>
+</body>
+</html>
