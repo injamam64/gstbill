@@ -74,11 +74,12 @@
             width: 65mm;
             height: 100%;
             background: linear-gradient(135deg, 
-                #a2f1b4 0%, #a2f1b4 32%, 
-                #2ecc71 32%, #2ecc71 42%, 
-                #27ae60 42%, #27ae60 62%, 
-                transparent 62%
+                #a2f1b4 0%, #a2f1b4 32.5%, 
+                #2ecc71 32.5%, #2ecc71 42.5%, 
+                #27ae60 42.5%, #27ae60 62.5%, 
+                rgba(39, 174, 96, 0) 62.5%
             ) !important;
+            outline: 1px solid transparent;
             z-index: 1;
         }
 
@@ -268,6 +269,10 @@
                     <option value="CASH&UPI BOTH">CASH&UPI BOTH</option>
                 </select>
             </div>
+            <div class="form-group">
+                <label>Ornament Photo (for E-Invoice QR)</label>
+                <input type="file" id="inPhoto" accept="image/*">
+            </div>
         </div>
         <button class="print-btn" onclick="generateAndPrint()">GENERATE & PRINT BILL</button>
         <button class="add-btn" style="background: #8e44ad;" onclick="saveToSheet()">ADD TO SHEET</button>
@@ -372,11 +377,49 @@
 
     <script>
         let items = [];
+        let currentBillToken = '';
+
         window.onload = () => {
             const now = new Date();
             now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
             document.getElementById('inDate').value = now.toISOString().slice(0, 16);
         };
+
+        // Generate a unique token per bill for the e-invoice QR link
+        function getBillToken() {
+            if (!currentBillToken) {
+                currentBillToken = (window.crypto && crypto.randomUUID)
+                    ? crypto.randomUUID()
+                    : String(Date.now()) + '-' + Math.random().toString(36).slice(2, 8);
+            }
+            return currentBillToken;
+        }
+
+        // Replace YOUR_USERNAME/YOUR_REPO with your GitHub Pages path
+        function getEinvoiceQrUrl(token) {
+            return `https://YOUR_USERNAME.github.io/YOUR_REPO/einvoice.html?id=${encodeURIComponent(token)}`;
+        }
+
+        // Compress image client-side so Google Apps Script upload stays fast & lightweight
+        function fileToCompressedBase64(file, maxSide = 900, quality = 0.72) {
+            return new Promise((resolve) => {
+                if (!file) return resolve('');
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+                        const canvas = document.createElement('canvas');
+                        canvas.width = Math.round(img.width * scale);
+                        canvas.height = Math.round(img.height * scale);
+                        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+                        resolve(canvas.toDataURL('image/jpeg', quality).split(',')[1] || '');
+                    };
+                    img.src = ev.target.result;
+                };
+                reader.readAsDataURL(file);
+            });
+        }
 
         // Helper to auto-fill Making Charge GST as 5% of total Making Charge across all items
         function autoFillMakingGst() {
@@ -501,45 +544,17 @@
             document.getElementById('outAmtPaid').innerText = "₹" + amtPaid.toFixed(2);
             document.getElementById('outPayMethod').innerText = document.getElementById('inPay').value;
 
+            // Point QR code to the unique B/W e-invoice URL
             const qDiv = document.getElementById("qrcode");
             qDiv.innerHTML = "";
+            const qrUrl = getEinvoiceQrUrl(getBillToken());
 
-            let qrText = `MD JEWELLERS\n`;
-            qrText += `Bill No: ${document.getElementById('inBillNo').value}\n`;
-            qrText += `Customer: ${document.getElementById('inName').value}\n`;
-            qrText += `Address: ${document.getElementById('inAddress').value}\n`;
-            qrText += `Items:\n`;
-
-            items.forEach((it, i) => {
-                let cleanedHuid = it.huid ? it.huid.replace(/[\n\r]/g, ' ') : 'N/A';
-                qrText += `${i+1}. ${it.desc} [HUID: ${cleanedHuid}] (Net: ${it.net.toFixed(3)}g)\n`;
+            new QRCode(qDiv, { 
+                text: qrUrl, 
+                width: 128,  
+                height: 128, 
+                correctLevel : QRCode.CorrectLevel.M 
             });
-
-            qrText += `CGST (1.5%): ${cgst.toFixed(2)}\n`;
-            qrText += `SGST (1.5%): ${sgst.toFixed(2)}\n`;
-            qrText += `Total Amount: ${totalAmount.toFixed(2)}\n`;
-            if (discount > 0) {
-                qrText += `Discount: ${discount.toFixed(2)}\n`;
-            }
-            qrText += `Net Payable: ${netAmount}`;
-
-            try {
-                new QRCode(qDiv, { 
-                    text: qrText, 
-                    width: 128,  
-                    height: 128, 
-                    correctLevel : QRCode.CorrectLevel.M 
-                });
-            } catch (e) {
-                console.error("QR Code generation error:", e);
-                qDiv.innerHTML = "";
-                new QRCode(qDiv, { 
-                    text: `MD JEWELLERS - Bill: ${document.getElementById('inBillNo').value} - Net: ₹${netAmount}`, 
-                    width: 128,  
-                    height: 128, 
-                    correctLevel : QRCode.CorrectLevel.L 
-                });
-            }
 
             setTimeout(() => window.print(), 500);
         }
@@ -568,14 +583,20 @@
 
         async function saveToSheet() {
             const scriptURL = 'https://script.google.com/macros/s/AKfycbxc6z_583bFFzqTZ7RhaZxm65ft9qhQweSxYqb2PES7qKmlHF_kD29Y1B4YppIziXeR/exec';
-            
+            const photoFile = document.getElementById('inPhoto').files[0];
+            const photoBase64 = await fileToCompressedBase64(photoFile);
+            const subTotal = items.reduce((a, b) => a + b.rowTotal, 0);
+
             const data = {
-                billNo: document.getElementById('outBillNo').innerText,
-                date: document.getElementById('outDate').innerText,
-                name: document.getElementById('outName').innerText,
-                address: document.getElementById('outAddress').innerText,
+                id: getBillToken(),
+                billNo: document.getElementById('outBillNo').innerText || document.getElementById('inBillNo').value,
+                date: document.getElementById('outDate').innerText || new Date(document.getElementById('inDate').value).toLocaleString(),
+                name: document.getElementById('outName').innerText || document.getElementById('inName').value,
+                address: document.getElementById('outAddress').innerText || document.getElementById('inAddress').value,
                 metalType: document.getElementById('inMetalType').value,
-                rate: document.getElementById('outMetalRateDisplay').innerText,
+                rate: document.getElementById('outMetalRateDisplay').innerText || document.getElementById('inMetalRate').value,
+                items: items,
+                subTotal: subTotal.toFixed(2),
                 itemDesc: items.map(it => it.desc + (it.huid ? ` (${it.huid})` : '')).join(", "),
                 netWt: items.reduce((a, b) => a + b.net, 0).toFixed(3),
                 making: items.reduce((a, b) => a + b.making, 0),
@@ -587,7 +608,9 @@
                 discount: document.getElementById('inDiscount').value || 0,
                 total: document.getElementById('outNet').innerText.replace('₹', ''),
                 amtPaid: document.getElementById('inAmtPaid').value || 0,
-                paidVia: document.getElementById('inPay').value
+                paidVia: document.getElementById('inPay').value,
+                photoMimeType: 'image/jpeg',
+                photoBase64: photoBase64
             };
 
             fetch(scriptURL, {
@@ -600,7 +623,7 @@
                 body: JSON.stringify(data)
             })
             .then(() => {
-                alert("Success! Bill #" + data.billNo + " has been added to the sheet.");
+                alert("Success! Bill #" + data.billNo + " & E-Invoice QR data saved.");
             })
             .catch(error => {
                 console.error('Error:', error);
