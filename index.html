@@ -582,7 +582,7 @@
         }
 
         async function saveToSheet() {
-            const scriptURL = 'https://script.google.com/macros/s/AKfycbyGc8589tHosSisF_Qn5BPdDBkBFdGuZvxI0zrOBcDIM5RMoCHzVy9J1bEowYeViALxmg/exec';
+            const scriptURL = 'https://script.google.com/macros/s/AKfycbxaPHUdkfOXVuI7S4AoD-YRffMnbOkCsQEc1Gf_Q8_6Zv2sMvreZRHSlYZ_CvNubQrcZA/exec';
             const photoFile = document.getElementById('inPhoto').files[0];
             const photoBase64 = await fileToCompressedBase64(photoFile);
             const subTotal = items.reduce((a, b) => a + b.rowTotal, 0);
