@@ -26,7 +26,12 @@
     .actions { max-width: 210mm; margin: 12px auto 0; text-align: right; }
     button { padding: 8px 16px; border: 1px solid #000; background: #fff; color: #000; font-weight: bold; cursor: pointer; }
     #status { text-align: center; padding: 24px; font-size: 11pt; }
-    @media print { body { background: #fff; padding: 0; } .sheet { border: none; padding: 10mm; } .actions { display: none; } }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .sheet { border: none; padding: 10mm; }
+      .actions { display: none; }
+      .photo-box img { filter: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
   </style>
 </head>
 <body>
@@ -37,11 +42,11 @@
         <h1>M.D. JEWELLERS</h1>
         <p>Illambazar, Dubrajpur Road, Birbhum | +91 8642067952<br>BIS Hallmark: HM/C-5590156520 | GSTIN: 19BDZPM4112N1ZS</p>
       </div>
-      <div class="badge">E-Invoice (B/W)</div>
+      <div class="badge">E-Invoice </div>
     </div>
     <div class="meta">
       <div><strong>Bill No:</strong> <span id="billNo"></span><br><strong>Customer:</strong> <span id="name"></span><br><strong>Address:</strong> <span id="address"></span></div>
-      <div style="text-align:right;"><strong>Date:</strong> <span id="date"></span><br><strong>Metal:</strong> <span id="metalType"></span> (@ ₹<span id="rate"></span>/g)</div>
+      <div style="text-align:right;"><span id="dateLine"><strong>Date:</strong> <span id="date"></span></span><br><strong>Metal:</strong> <span id="metalType"></span> (@ ₹<span id="rate"></span>/g)</div>
     </div>
     <table>
       <thead><tr><th>#</th><th>Description</th><th>HUID</th><th>Purity</th><th>Gross (g)</th><th>Net (g)</th><th>Making</th><th>Total</th></tr></thead>
@@ -75,6 +80,18 @@
     const params = new URLSearchParams(location.search);
     const id = params.get('id');
 
+    const fmtDMY = (val) => {
+      if (!val) return '';
+      const s = String(val).trim();
+      const dmy = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+      if (dmy) return `${dmy[1].padStart(2, '0')}/${dmy[2].padStart(2, '0')}/${dmy[3]}`;
+      const ymd = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      if (ymd) return `${ymd[3].padStart(2, '0')}/${ymd[2].padStart(2, '0')}/${ymd[1]}`;
+      const d = new Date(s);
+      if (Number.isNaN(d.getTime())) return s;
+      return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+    };
+
     if (!id) {
       document.getElementById('status').textContent = 'Invalid e-invoice link (missing id).';
     } else {
@@ -91,7 +108,18 @@
         document.getElementById('actions').style.display = 'block';
         const setText = (elId, val) => { document.getElementById(elId).textContent = val ?? ''; };
         setText('billNo', b.billNo); setText('name', b.name); setText('address', b.address);
-        setText('date', b.date); setText('metalType', b.metalType); setText('rate', b.rate);
+        setText('metalType', b.metalType); setText('rate', b.rate);
+
+        const dateLine = document.getElementById('dateLine');
+        if (b.orderDate || b.deliveryDate) {
+          const rows = [];
+          if (b.orderDate) rows.push(`<strong>Order Date:</strong> ${fmtDMY(b.orderDate)}`);
+          if (b.deliveryDate) rows.push(`<strong>Delivery Date:</strong> ${fmtDMY(b.deliveryDate)}`);
+          dateLine.innerHTML = rows.join('<br>');
+        } else {
+          dateLine.innerHTML = `<strong>Date:</strong> <span id="date">${fmtDMY(b.date)}</span>`;
+        }
+
         setText('subTotal', '₹' + Number(b.subTotal || 0).toFixed(2));
         setText('hallmark', '₹' + Number(b.hallmark || 0).toFixed(2));
         setText('card', '₹' + Number(b.card || 0).toFixed(2));
