@@ -232,6 +232,19 @@
             <div class="form-group"><label>Current Rate (per gm)</label><input type="number" id="inMetalRate"></div>
             <div class="form-group"><label>Bill Date/Time</label><input type="datetime-local" id="inDate"></div>
         </div>
+
+        <!-- Separate Order & Delivery Date Toggle -->
+        <div style="margin-bottom: 10px;">
+            <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.85em; cursor: pointer;">
+                <input type="checkbox" id="toggleOrderDelivery" onchange="toggleExtraDates()">
+                Separate Order &amp; Delivery Date
+            </label>
+        </div>
+        <div class="form-row" id="extraDatesWrap" style="display: none;">
+            <div class="form-group"><label for="inOrderDate">Order Date</label><input type="date" id="inOrderDate"></div>
+            <div class="form-group"><label for="inDeliveryDate">Delivery Date</label><input type="date" id="inDeliveryDate"></div>
+        </div>
+
         <fieldset>
             <legend>Item List</legend>
             <div class="form-row">
@@ -385,6 +398,40 @@
             document.getElementById('inDate').value = now.toISOString().slice(0, 16);
         };
 
+        // Format any date string to DD/MM/YYYY
+        function formatToDDMMYYYY(raw) {
+            const s = (raw || '').trim();
+            if (!s) return '';
+
+            // Handles <input type="date"> and <input type="datetime-local"> (YYYY-MM-DD...)
+            const ymd = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+            if (ymd) {
+                return `${ymd[3].padStart(2, '0')}/${ymd[2].padStart(2, '0')}/${ymd[1]}`;
+            }
+
+            // Handles already dd/mm/yyyy or dd-mm-yyyy
+            const dmy = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+            if (dmy) {
+                return `${dmy[1].padStart(2, '0')}/${dmy[2].padStart(2, '0')}/${dmy[3]}`;
+            }
+
+            const d = new Date(s);
+            if (Number.isNaN(d.getTime())) return s;
+            const dd = String(d.getDate()).padStart(2, '0');
+            const mm = String(d.getMonth() + 1).padStart(2, '0');
+            return `${dd}/${mm}/${d.getFullYear()}`;
+        }
+
+        // Toggle optional Order Date & Delivery Date inputs
+        function toggleExtraDates() {
+            const on = document.getElementById('toggleOrderDelivery').checked;
+            document.getElementById('extraDatesWrap').style.display = on ? 'flex' : 'none';
+            if (!on) {
+                document.getElementById('inOrderDate').value = '';
+                document.getElementById('inDeliveryDate').value = '';
+            }
+        }
+
         // Generate a unique token per bill for the e-invoice QR link
         function getBillToken() {
             if (!currentBillToken) {
@@ -528,7 +575,20 @@
             document.getElementById('outAddress').innerText = document.getElementById('inAddress').value;
             document.getElementById('outMetalLabel').innerText = document.getElementById('inMetalType').value;
             document.getElementById('outMetalRateDisplay').innerText = document.getElementById('inMetalRate').value;
-            document.getElementById('outDate').innerText = new Date(document.getElementById('inDate').value).toLocaleString();
+
+            const useExtraDates = document.getElementById('toggleOrderDelivery').checked;
+            const billDate = formatToDDMMYYYY(document.getElementById('inDate').value);
+            const orderDate = useExtraDates ? formatToDDMMYYYY(document.getElementById('inOrderDate').value) : '';
+            const deliveryDate = useExtraDates ? formatToDDMMYYYY(document.getElementById('inDeliveryDate').value) : '';
+
+            if (orderDate || deliveryDate) {
+                const parts = [];
+                if (orderDate) parts.push(`Order: ${orderDate}`);
+                if (deliveryDate) parts.push(`Delivery: ${deliveryDate}`);
+                document.getElementById('outDate').innerText = parts.join(' | ');
+            } else {
+                document.getElementById('outDate').innerText = billDate;
+            }
             
             document.getElementById('outSub').innerText = "₹" + sub.toFixed(2);
             document.getElementById('outHallmark').innerText = "₹" + hallmark.toFixed(2);
@@ -586,11 +646,14 @@
             const photoFile = document.getElementById('inPhoto').files[0];
             const photoBase64 = await fileToCompressedBase64(photoFile);
             const subTotal = items.reduce((a, b) => a + b.rowTotal, 0);
+            const useExtraDates = document.getElementById('toggleOrderDelivery').checked;
 
             const data = {
                 id: getBillToken(),
                 billNo: document.getElementById('outBillNo').innerText || document.getElementById('inBillNo').value,
-                date: document.getElementById('outDate').innerText || new Date(document.getElementById('inDate').value).toLocaleString(),
+                date: formatToDDMMYYYY(document.getElementById('inDate').value || document.getElementById('outDate').innerText),
+                orderDate: useExtraDates ? formatToDDMMYYYY(document.getElementById('inOrderDate').value) : '',
+                deliveryDate: useExtraDates ? formatToDDMMYYYY(document.getElementById('inDeliveryDate').value) : '',
                 name: document.getElementById('outName').innerText || document.getElementById('inName').value,
                 address: document.getElementById('outAddress').innerText || document.getElementById('inAddress').value,
                 metalType: document.getElementById('inMetalType').value,
